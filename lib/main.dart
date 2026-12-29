@@ -109,12 +109,12 @@ class _ZenoHomeScreenState extends State<ZenoHomeScreen> {
     if (command.trim().isEmpty) return;
     setState(() => _isThinking = true);
     String prompt = 'You are Zeno, a friendly human-like AI phone assistant speaking Hinglish/Hindi. Saved docs: [${_savedDocs.keys.join(", ")}]. Reply ONLY in JSON: {"action": "OPEN_APP" or "OPEN_DOC" or "CALL" or "CHAT", "target": "english app name OR saved doc name OR phone number OR none", "reply": "short friendly Hinglish reply"}';
-    final String apiUrl = String.fromCharCodes([104,116,116,112,115,58,47,47,97,112,105,46,103,114,111,113,46,99,111,109,47,111,112,101,110,97,105,47,118,49,47,99,104,97,116,47,99,111,109,112,108,101,116,105,111,110,115]);
+    final Uri apiUri = Uri.https(['api', 'groq', 'com'].join('.'), '/openai/v1/chat/completions');
     try {
       final res = await http.post(
-        Uri.parse(apiUrl),
+        apiUri,
         headers: {"Authorization": "Bearer ${groqApiKey.trim()}", "Content-Type": "application/json"},
-        body: jsonEncode({"model": "llama-3.3-70b-versatile", "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": command}], "response_format": {"type": "json_object"}}),
+        body: jsonEncode({"model": "llama-3.1-8b-instant", "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": command}], "response_format": {"type": "json_object"}}),
       );
       if (res.statusCode == 200) {
         final content = jsonDecode(jsonDecode(utf8.decode(res.bodyBytes))['choices'][0]['message']['content']);
