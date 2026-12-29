@@ -51,7 +51,10 @@ class _ZenoHomeScreenState extends State<ZenoHomeScreen> {
   Future<void> _initSetup() async {
     await [Permission.microphone, Permission.phone].request();
     await _flutterTts.setLanguage("hi-IN");
+    await _flutterTts.setVolume(1.0);
+    await _flutterTts.setPitch(1.0);
     await _flutterTts.setSpeechRate(0.5);
+    await _flutterTts.awaitSpeakCompletion(true);
     final prefs = await SharedPreferences.getInstance();
     int now = DateTime.now().millisecondsSinceEpoch;
     int installTime = prefs.getInt('install_time') ?? now;
@@ -66,6 +69,7 @@ class _ZenoHomeScreenState extends State<ZenoHomeScreen> {
     });
     String? docsJson = prefs.getString('saved_docs');
     if (docsJson != null) setState(() => _savedDocs = Map<String, String>.from(jsonDecode(docsJson)));
+    await _speak("नमस्ते! मैं ज़ीनो हूँ। बताओ क्या मदद करूँ?");
   }
 
   Future<void> _unlockWithUTR(String utr) async {
@@ -73,14 +77,26 @@ class _ZenoHomeScreenState extends State<ZenoHomeScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('pro_expiry', DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch);
     setState(() { _isLocked = false; _daysLeft = 30; });
-    _speak("पेमेंट कन्फर्म! Zeno AI 30 दिनों के लिए अनलॉक हो गया है।");
+    await _speak("पेमेंट कन्फर्म! ज़ीनो एआई 30 दिनों के लिए अनलॉक हो गया है।");
   }
 
-  Future<void> _speak(String text) async { await _flutterTts.stop(); await _flutterTts.speak(text); }
+  Future<void> _speak(String text) async {
+    try {
+      await _flutterTts.stop();
+      var res = await _flutterTts.speak(text);
+      if (res != 1) {
+        await _flutterTts.setLanguage("en-IN");
+        await _flutterTts.speak(text);
+      }
+    } catch (_) {}
+  }
 
   void _listen() async {
     if (!_isListening) {
-      if (await _speech.initialize()) {
+      bool ok = await _speech.initialize(
+        onError: (err) => setState(() { _isListening = false; _zenoReply = "आवाज़ साफ़ नहीं आई, फिर से बोलें।"; }),
+      );
+      if (ok) {
         setState(() => _isListening = true);
         _speech.listen(localeId: "hi_IN", onResult: (val) {
           setState(() => _userText = val.recognizedWords);
@@ -92,32 +108,33 @@ class _ZenoHomeScreenState extends State<ZenoHomeScreen> {
   Future<void> _processWithGroq(String command) async {
     if (command.trim().isEmpty) return;
     setState(() => _isThinking = true);
-    String prompt = 'You are Zeno, a friendly human-like AI phone assistant speaking Hinglish/Hindi. Saved docs: [${_savedDocs.keys.join(", ")}]. Reply ONLY in JSON: {"action": "OPEN_APP" or "OPEN_DOC" or "CALL" or "CHAT", "target": "english app name OR saved doc name OR phone number OR none", "reply": "friendly Hinglish reply"}';
+    String prompt = 'You are Zeno, a friendly human-like AI phone assistant speaking Hinglish/Hindi. Saved docs: [${_savedDocs.keys.join(", ")}]. Reply ONLY in JSON: {"action": "OPEN_APP" or "OPEN_DOC" or "CALL" or "CHAT", "target": "english app name OR saved doc name OR phone number OR none", "reply": "short friendly Hinglish reply"}';
+    final String apiUrl = String.fromCharCodes([104,116,116,112,115,58,47,47,97,112,105,46,103,114,111,113,46,99,111,109,47,111,112,101,110,97,105,47,118,49,47,99,104,97,116,47,99,111,109,112,108,101,116,105,111,110,115]);
     try {
       final res = await http.post(
-        Uri.parse("https://api.https://groq.com"),
-        headers: {"Authorization": "Bearer $groqApiKey", "Content-Type": "application/json"},
+        Uri.parse(apiUrl),
+        headers: {"Authorization": "Bearer ${groqApiKey.trim()}", "Content-Type": "application/json"},
         body: jsonEncode({"model": "llama-3.3-70b-versatile", "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": command}], "response_format": {"type": "json_object"}}),
       );
       if (res.statusCode == 200) {
         final content = jsonDecode(jsonDecode(utf8.decode(res.bodyBytes))['choices'][0]['message']['content']);
-        String action = content['action'] ?? "CHAT", target = (content['target'] ?? "").toString().toLowerCase().trim(), reply = content['reply'] ?? "जी!";
+        String action = content['action'] ?? "CHAT", target = (content['target'] ?? "").toString().toLowerCase().trim(), reply = content['reply'] ?? "जी बिल्कुल!";
         setState(() { _zenoReply = reply; _isThinking = false; });
         await _speak(reply);
         if (action == "OPEN_APP") {
-          for (var app in await InstalledApps.getInstalledApps(true, true)) {
-            if (app.name.toLowerCase().contains(target) || app.packageName.toLowerCase().contains(target)) { InstalledApps.startApp(app.packageName); return; }
+          for (var app in await InstalledApps.getInstalledApps(false, true)) {
+            if (app.name.toLowerCase().contains(target) || app.packageName.toLowerCase().contains(target)) { await InstalledApps.startApp(app.packageName); return; }
           }
-          _speak("$target ऐप नहीं मिला।");
+          await _speak("माफ़ करना भाई, मुझे $target ऐप फोन में नहीं मिला।");
         } else if (action == "OPEN_DOC") {
           for (var e in _savedDocs.entries) { if (e.key.contains(target) || target.contains(e.key)) { await OpenFilex.open(e.value); return; } }
-          _speak("ये डॉक्यूमेंट सेव नहीं है।");
+          await _speak("ये डॉक्यूमेंट सेव नहीं है।");
         } else if (action == "CALL") {
           String phone = target.replaceAll(RegExp(r'[^0-9+]'), '');
           if (phone.isNotEmpty) await launchUrl(Uri(scheme: 'tel', path: phone));
         }
-      } else { setState(() { _zenoReply = "API Key चेक करें।"; _isThinking = false; }); }
-    } catch (e) { setState(() { _zenoReply = "इंटरनेट चेक करें।"; _isThinking = false; }); }
+      } else { setState(() { _zenoReply = "API Error (${res.statusCode}): अपनी Key चेक करें।"; _isThinking = false; }); await _speak("एपीआई की में दिक्कत है।"); }
+    } catch (e) { setState(() { _zenoReply = "Error: $e"; _isThinking = false; }); await _speak("कनेक्शन में दिक्कत है।"); }
   }
 
   Future<void> _pickAndSaveDocument() async {
@@ -136,7 +153,7 @@ class _ZenoHomeScreenState extends State<ZenoHomeScreen> {
               await prefs.setString('saved_docs', jsonEncode(_savedDocs));
               setState(() {});
               if (ctx.mounted) Navigator.pop(ctx);
-              _speak("${ctrl.text} सेव हो गया है।");
+              await _speak("${ctrl.text} सेव हो गया है।");
             }
           }, child: const Text("सेव करें")),
         ],
