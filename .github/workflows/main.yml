@@ -15,11 +15,27 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Initialize Android files
+      - name: Generate Clean Android Project & Inject Permissions
         run: |
-          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml
+          rm -rf android
           flutter create . --platforms=android
-          cp /tmp/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p).read()
+          perms = """    <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.CALL_PHONE"/>
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+              <queries>
+                  <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+                  <intent><action android:name="android.intent.action.DIAL"/><data android:scheme="tel"/></intent>
+              </queries>
+              <application"""
+          txt = txt.replace("<application", perms, 1).replace("zeno_ai", "Zeno AI")
+          open(p, "w").write(txt)
+          '
 
       - name: Get dependencies
         run: flutter pub get
