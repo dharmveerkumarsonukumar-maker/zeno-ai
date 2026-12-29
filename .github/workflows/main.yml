@@ -15,7 +15,7 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Generate Clean Android Project & Inject Permissions
+      - name: Generate Clean Android Project & Fix SDK 36
         run: |
           rm -rf android
           flutter create . --platforms=android
@@ -35,6 +35,21 @@ jobs:
               <application"""
           txt = txt.replace("<application", perms, 1).replace("zeno_ai", "Zeno AI")
           open(p, "w").write(txt)
+          
+          g = "android/build.gradle.kts"
+          gtxt = open(g).read()
+          fix = """
+          subprojects {
+              afterEvaluate {
+                  if (plugins.hasPlugin("com.android.library")) {
+                      extensions.configure<com.android.build.gradle.LibraryExtension> {
+                          compileSdk = 36
+                      }
+                  }
+              }
+          }
+          """
+          open(g, "w").write(gtxt + fix)
           '
 
       - name: Get dependencies
